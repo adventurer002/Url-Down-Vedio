@@ -66,6 +66,16 @@ class UploadRepository:
         with self.sessions() as session:
             return record(self.owned(session, identifier, user_id))
 
+    def history_metadata(self, identifiers, user_id):
+        if not identifiers or user_id is None:
+            return {}
+        fields = (Upload.id, Upload.filename, Upload.expected_bytes, Upload.size_bytes, Upload.status,
+                  Upload.video_id, Upload.task_id, Upload.duration_seconds, Upload.media_type,
+                  Upload.error_code, Upload.created_at, Upload.expires_at)
+        with self.sessions() as session:
+            return {row.id: dict(row._mapping) for row in session.execute(select(*fields).where(
+                Upload.user_id == user_id, Upload.id.in_(identifiers)))}
+
     @staticmethod
     def available(item, statuses):
         if item.status in {"expired", "deleted"} or aware(item.expires_at) <= now():

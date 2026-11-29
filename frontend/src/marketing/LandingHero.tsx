@@ -69,6 +69,13 @@ export default function LandingHero() {
         <img
           className="m-hero-composite"
           src="/media/landing/hero-composite-meditation.webp"
+          srcSet={[
+            "/media/landing/hero-composite-meditation-640.webp 640w",
+            "/media/landing/hero-composite-meditation-960.webp 960w",
+            "/media/landing/hero-composite-meditation-1280.webp 1280w",
+            "/media/landing/hero-composite-meditation.webp 1593w",
+          ].join(", ")}
+          sizes="(max-height: 600px) and (min-width: 560px) and (orientation: landscape) min(calc(52.5vw - 29.4px), calc((100svh - 132px) * 1.644)), (max-width: 700px) min(532px, calc(100vw - 8px)), min(969px, 86.45vw, 93.708svh)"
           alt="闭眼冥想的黑白人物周围环绕着文稿、AI 总结、思维导图和视频卡片"
           width={1593}
           height={987}

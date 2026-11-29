@@ -14,11 +14,15 @@ type Bundle = {
   transcript?: TranscriptResult;
   summary?: SummaryResult;
   mindmap?: MindMapResult;
+  summaryId?: string;
 };
+type ResultSelection = "all" | "text" | "summary" | "mindmap";
+
 export function useWorkspaceResults(
   videoKey: string,
   requestedTranscript?: string | null,
   requestedResult?: string | null,
+  selection: ResultSelection = "all",
 ) {
   const store = useWorkspaceStore(),
     auth = useAuth();
@@ -75,7 +79,11 @@ export function useWorkspaceResults(
           next.mindmap &&
           previous.mindmap.id !== next.mindmap.id);
       if (changed) {
-        setPending(next);
+        setPending(
+          previous.transcript?.id === next.transcript?.id
+            ? { ...previous, ...next }
+            : next,
+        );
         return;
       }
       const combined = { ...previous, ...next };
@@ -114,7 +122,7 @@ export function useWorkspaceResults(
         const explicit = requestedResult
           ? await result(requestedResult)
           : undefined;
-        let target =
+        const directTarget =
           requestedTranscript ||
           explicit?.transcript_id ||
           completed.find((task) => task.snapshot?.result_payload?.transcript_id)
@@ -133,16 +141,68 @@ export function useWorkspaceResults(
             ].filter((id): id is string => !!id),
           ),
         ];
-        if (!target && references.length)
-          target = (await result(references[0])).transcript_id;
+        const fallback =
+          !directTarget && references.length
+            ? await result(references[0])
+            : undefined;
+        const target = directTarget || fallback?.transcript_id;
         if (disposed || !target) return;
         const text = await transcript(target);
         if (disposed) return;
-        publish({ transcript: text });
-        const next: Bundle = { transcript: text };
+        if (
+          !current.current.transcript ||
+          current.current.transcript.id === target
+        )
+          publish({ transcript: text });
+        const next: Bundle = {
+          transcript: text,
+          summaryId:
+            fallback?.result_type === "summary" ? fallback.id : undefined,
+        };
         const language = explicit?.output_language;
+        const kinds = new Map<string, AIResult["result_type"]>();
+        if (saved?.summaryId) kinds.set(saved.summaryId, "summary");
+        if (saved?.mindmapId) kinds.set(saved.mindmapId, "mindmap");
+        for (const task of completed) {
+          const payload = task.snapshot?.result_payload;
+          if (!payload) continue;
+          if (payload.summary_result_id)
+            kinds.set(payload.summary_result_id, "summary");
+          const kind =
+            payload.result_type ||
+            (task.kind === "ai_summary"
+              ? "summary"
+              : task.kind === "ai_mindmap"
+                ? "mindmap"
+                : undefined);
+          if (kind && payload.result_id) kinds.set(payload.result_id, kind);
+          if (
+            payload.transcript_id === target &&
+            (!language || payload.result_id === explicit?.id)
+          ) {
+            next.summaryId ||=
+              payload.summary_result_id ||
+              (kind === "summary" ? payload.result_id : undefined);
+          }
+        }
+        if (!language && saved?.transcriptId === target)
+          next.summaryId ||= saved.summaryId;
+        if (explicit) {
+          kinds.set(explicit.id, explicit.result_type);
+          if (
+            explicit.transcript_id === target &&
+            explicit.result_type === "summary"
+          )
+            next.summaryId = explicit.id;
+        }
         for (const id of references) {
           if (disposed) return;
+          const known = kinds.get(id);
+          if (
+            selection === "text" ||
+            (selection !== "all" && known && known !== selection)
+          )
+            continue;
           try {
             const value = await result(id);
             if (
@@ -150,15 +210,29 @@ export function useWorkspaceResults(
               (language && value.output_language !== language)
             )
               continue;
-            if (value.result_type === "summary" && !next.summary)
+            if (
+              value.result_type === "summary" &&
+              selection !== "mindmap" &&
+              !next.summary
+            )
               next.summary = value;
-            else if (value.result_type === "mindmap" && !next.mindmap)
+            else if (
+              value.result_type === "mindmap" &&
+              selection !== "summary" &&
+              !next.mindmap
+            )
               next.mindmap = value;
           } catch (cause) {
             if (!disposed) setError(normalizeError(cause));
           }
-          if (next.summary && next.mindmap) break;
+          if (
+            (next.summary && selection === "summary") ||
+            (next.mindmap && selection === "mindmap") ||
+            (next.summary && next.mindmap)
+          )
+            break;
         }
+        if (next.summary) next.summaryId = next.summary.id;
         publish(next);
       } catch (cause) {
         if (!disposed) setError(normalizeError(cause));
@@ -179,6 +253,7 @@ export function useWorkspaceResults(
     ownerKey,
     requestedTranscript,
     requestedResult,
+    selection,
     auth.restoring,
     auth.restoreError,
   ]);

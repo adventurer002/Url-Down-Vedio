@@ -93,6 +93,7 @@ export default function VideoWorkspaceView() {
     key,
     params.get("transcript"),
     params.get("result"),
+    tab === "summary" || tab === "mindmap" ? tab : "text",
   );
   const { summary, transcript, mindmap, resultError } = result;
   const { user, restoring, restoreError } = useAuth(),
@@ -170,6 +171,10 @@ export default function VideoWorkspaceView() {
   }
   const uploaded = video?.source?.kind === "upload",
     expired = video ? sourceExpired(video, clock) : false;
+  const uploadId = video?.source?.uploadId;
+  useEffect(() => {
+    if (uploadId) void store.uploads.checkOnOpen(uploadId);
+  }, [store.uploads, uploadId, user?.id]);
   const transfer = uploaded
     ? store.uploads.entries.find(
         (entry) => entry.id === video?.source?.uploadId,
@@ -545,7 +550,7 @@ export default function VideoWorkspaceView() {
           {transcript && (
             <SaveToLibrary
               transcriptId={transcript.id}
-              resultId={summary?.id}
+              resultId={summary?.id ?? result.summaryId}
             />
           )}
         </div>
@@ -975,6 +980,7 @@ export default function VideoWorkspaceView() {
                   video={video}
                   transcriptId={transcript.id}
                   onJump={setCitation}
+                  active={tab === "questions"}
                 />
               ) : (
                 <EmptyPanel

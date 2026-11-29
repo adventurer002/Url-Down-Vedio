@@ -35,10 +35,12 @@ export default function VideoQuestions({
   video,
   transcriptId,
   onJump,
+  active = true,
 }: {
   video: SavedVideo;
   transcriptId: string;
   onJump?: (citation: Citation) => void;
+  active?: boolean;
 }) {
   const { user } = useAuth();
   return user ? (
@@ -48,6 +50,7 @@ export default function VideoQuestions({
       transcriptId={transcriptId}
       userId={user.id}
       onJump={onJump}
+      active={active}
     />
   ) : (
     <p className="muted">登录后可针对自己的文稿提问。</p>
@@ -58,11 +61,13 @@ function QuestionSpace({
   transcriptId,
   userId,
   onJump,
+  active,
 }: {
   video: SavedVideo;
   transcriptId: string;
   userId: string;
   onJump?: (citation: Citation) => void;
+  active: boolean;
 }) {
   const store = useWorkspace();
   const { search } = useLocation();
@@ -97,6 +102,7 @@ function QuestionSpace({
   const current = () =>
     alive.current && authStore.getState().user?.id === userId;
   useEffect(() => {
+    if (!active) return;
     const controller = new AbortController();
     setLoading(true);
     void Promise.all([
@@ -123,7 +129,7 @@ function QuestionSpace({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [transcriptId, signature, attempt, targetId]);
+  }, [transcriptId, signature, attempt, targetId, active]);
   async function ask() {
     if (lock.current || !question.trim() || !current()) return;
     lock.current = true;

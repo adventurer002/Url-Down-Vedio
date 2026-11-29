@@ -29,6 +29,7 @@ from app.modules.tasks.models import Task, TaskHistoryEntry
 from app.modules.tasks.repository import utcnow
 from app.modules.tasks.router import get_history_service
 from app.modules.tasks.service import TaskService
+from app.modules.uploads.models import Upload
 from app.modules.system.router import get_cleanup_service
 from app.modules.video.repository import VideoRepository
 from test_admin import admin_data, bootstrap, headers
@@ -93,6 +94,35 @@ async def test_history_only_exposes_valid_physical_media_and_retains_ai_ids(repo
     ai = task_for(repository, video, 'ai_summary'); repository.start(ai.id)
     repository.finish(ai.id, 'completed', 100, {'result_id':'ai-result', 'transcript_id':'transcript'})
     assert next(item for item in (await service.list(20, 0))['items'] if item['task_id'] == str(ai.id))['result_payload']['result_id'] == 'ai-result'
+
+
+async def test_history_batches_owned_upload_metadata_and_probe_failure(repository, storage):
+    users = UserRepository(repository.sessions)
+    owner = users.subscription("history-upload-owner", True)
+    other = users.subscription("history-upload-other", True)
+    owned, private = uuid4(), uuid4()
+    with repository.sessions.begin() as session:
+        for identifier, user, name in ((owned, owner, "own.mp3"), (private, other, "private.mp3")):
+            session.add(Upload(id=identifier, user_id=user.id, filename=name, extension="mp3",
+                expected_bytes=16, size_bytes=16, status="uploaded", content_sha256="f" * 64,
+                expires_at=utcnow() + timedelta(hours=1)))
+    probe = repository.create("media_probe", input_payload={"upload_id": str(owned)}, user_id=owner.id)
+    related = repository.create("ai_summary", input_payload={"upload_id": str(owned)}, user_id=owner.id)
+    forbidden = repository.create("ai_summary", input_payload={"upload_id": str(private)}, user_id=owner.id)
+    repository.finish(probe.id, "failed", 0, error_code="UPLOAD_INVALID_MEDIA")
+
+    service = history(repository, storage)
+    calls = Mock(wraps=service.uploads.history_metadata)
+    service.uploads.history_metadata = calls
+    page = await service.list(20, 0, user_id=owner.id)
+    items = {UUID(item["task_id"]): item for item in page["items"]}
+    upload = items[probe.id]["upload"]
+    assert upload["status"] == "failed" and upload["error_code"] == "UPLOAD_INVALID_MEDIA"
+    assert items[related.id]["upload"] == upload and upload["filename"] == "own.mp3"
+    assert set(upload).isdisjoint({"content_sha256", "user_id", "extension"})
+    assert items[forbidden.id]["upload"] is None
+    calls.assert_called_once()
+    assert set(calls.call_args.args[0]) == {owned, private}
 
 
 @pytest.mark.parametrize('key', ['token','access_token','key','auth','sig','signature','cookie','sessdata','TOKEN','SeSsDaTa','%74oken','api_key'])

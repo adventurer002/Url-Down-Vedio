@@ -28,7 +28,7 @@ export function validateFile(file: File, maxBytes?: number) {
 }
 interface Hooks {
   notify: () => void;
-  record: (value: UploadRecord) => string;
+  record: (value: UploadRecord, save?: boolean) => string;
   probe: (value: UploadRecord, task: TaskCreated) => void;
   tasks: () => LocalTask[];
   cancelTask: (task: LocalTask) => Promise<void>;
@@ -47,6 +47,7 @@ export function createUploadManager(hooks: Hooks) {
   const controllers = new Map<string, AbortController>();
   const reads = new Map<string, Promise<void>>();
   const resuming = new Set<string>();
+  const checked = new Set<string>();
   function persist() {
     if (userId)
       try {
@@ -74,9 +75,10 @@ export function createUploadManager(hooks: Hooks) {
     previews.delete(id);
     files.delete(id);
   }
-  function apply(entry: UploadTransfer, record: UploadRecord) {
+  function apply(entry: UploadTransfer, record: UploadRecord, save = true) {
+    if (save || record.status !== "validating") checked.add(record.id);
     entry.record = record;
-    entry.key = hooks.record(record);
+    entry.key = hooks.record(record, save);
     if (record.status === "ready") entry.phase = "ready";
     else if (["expired", "deleted"].includes(record.status)) {
       entry.phase = "cancelled";
@@ -86,7 +88,7 @@ export function createUploadManager(hooks: Hooks) {
       entry.errorCode = record.error_code || "UPLOAD_PROBE_FAILED";
       entry.error = "文件校验未完成，请查看原因后重新上传。";
     } else if (record.status === "validating") entry.phase = "validating";
-    persist();
+    if (save) persist();
   }
   async function finish(
     entry: UploadTransfer,
@@ -372,19 +374,29 @@ export function createUploadManager(hooks: Hooks) {
       await reads.get(id);
       await recover(id);
     },
-    adopt(record: UploadRecord) {
-      let entry = entries.find((e) => e.id === record.id);
-      if (!entry) {
-        entry = {
-          id: record.id,
-          record,
-          key: "",
-          phase: "interrupted",
-          loaded: record.size_bytes,
-        };
-        entries.push(entry);
+    async checkOnOpen(id: string) {
+      if (!checked.has(id)) await recover(id);
+    },
+    adopt(records: Iterable<UploadRecord>) {
+      let changed = false;
+      for (const record of records) {
+        let entry = entries.find((e) => e.id === record.id);
+        if (entry && (isSending(entry) || entry.phase === "cancelling"))
+          continue;
+        if (!entry) {
+          entry = {
+            id: record.id,
+            record,
+            key: "",
+            phase: "interrupted",
+            loaded: record.size_bytes,
+          };
+          entries.push(entry);
+        }
+        apply(entry, record, false);
+        changed = true;
       }
-      apply(entry, record);
+      if (changed) persist();
     },
     preview(id: string) {
       if (
@@ -398,7 +410,7 @@ export function createUploadManager(hooks: Hooks) {
     hasFile: (id: string) => files.has(id),
     restore() {
       for (const entry of entries)
-        if (!["cancelled", "failed"].includes(entry.phase))
+        if (!["ready", "cancelled", "failed"].includes(entry.phase))
           void recover(entry.id);
     },
     switchUser(next: string) {
@@ -409,6 +421,7 @@ export function createUploadManager(hooks: Hooks) {
       controllers.clear();
       reads.clear();
       resuming.clear();
+      checked.clear();
       [...files.keys()].forEach(revoke);
       userId = next;
       entries = [];

@@ -37,6 +37,19 @@ for (const route of routes) {
   }
 }
 const home = documents.get("/");
+const hero = home.querySelector("img.m-hero-composite");
+if (hero?.hasAttribute("srcset")) {
+  const preload = home.querySelector(
+    'link[rel="preload"][as="image"][imagesrcset]',
+  );
+  assert.equal(
+    preload?.getAttribute("imagesrcset"),
+    hero.getAttribute("srcset"),
+  );
+  assert.equal(preload?.getAttribute("imagesizes"), hero.getAttribute("sizes"));
+  for (const candidate of hero.getAttribute("srcset").split(","))
+    await access(path.join(output, candidate.trim().split(/\s+/, 1)[0]));
+}
 const origin = new URL(home.querySelector('link[rel="canonical"]').href).origin;
 const indexing = home.querySelector('meta[name="robots"]').content;
 for (const [route, document] of documents) {

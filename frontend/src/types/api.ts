@@ -1,3 +1,5 @@
+import type { UploadRecord } from "./uploads";
+
 export interface ApiErrorBody {
   code: string;
   message: string;
@@ -185,6 +187,7 @@ export interface HistoryVideo {
 }
 export interface TaskHistoryItem extends TaskSnapshot {
   video: HistoryVideo | null;
+  upload?: Omit<UploadRecord, "content_sha256"> | null;
   video_title: string | null;
   download_available: boolean;
 }
