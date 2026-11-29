@@ -166,7 +166,7 @@ it.each(["pending", "uploaded"] as const)(
 );
 it("rejects a different reselected file and locks concurrent retries", async () => {
   const { manager } = setup();
-  manager.adopt(record);
+  manager.adopt([record]);
   await expect(
     manager.resume(record.id, new File(["data"], "different.mp3")),
   ).rejects.toThrow("原文件");
@@ -217,7 +217,7 @@ it("prevents duplicate session creation while the first request is pending", asy
 });
 it("waits for server task termination before deleting a source", async () => {
   const { manager, hooks, tasks } = setup();
-  manager.adopt({ ...record, status: "validating", task_id: "probe-1" });
+  manager.adopt([{ ...record, status: "validating", task_id: "probe-1" }]);
   vi.mocked(api.upload).mockResolvedValue({
     ...record,
     status: "validating",

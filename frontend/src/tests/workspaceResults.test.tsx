@@ -152,6 +152,34 @@ it("does not re-pin while filling the first summary for an already readable tran
   expect(result.current.hasNewResults).toBe(false);
   store.stopAll();
 });
+it("loads the selected result type and keeps the summary reference on the transcript tab", async () => {
+  const { store, wrapper } = setup();
+  store.tasks.push(job("summary", "text", "summary-1"), {
+    ...job("map", "text", "map-1"),
+    kind: "ai_mindmap",
+  });
+  const get = vi
+    .spyOn(api, "result")
+    .mockImplementation(async (id) =>
+      ai(id, "text", id.startsWith("map") ? "mindmap" : "summary"),
+    );
+  const { result, rerender } = renderHook(
+    ({ selection }: { selection: "text" | "summary" | "mindmap" }) =>
+      useWorkspaceResults("demo_one", null, null, selection),
+    { wrapper, initialProps: { selection: "text" } },
+  );
+  await waitFor(() => expect(result.current.summaryId).toBe("summary-1"));
+  expect(get).not.toHaveBeenCalled();
+  rerender({ selection: "summary" });
+  await waitFor(() => expect(result.current.summary?.id).toBe("summary-1"));
+  expect(get.mock.calls.map(([id]) => id)).toEqual(["summary-1"]);
+  rerender({ selection: "mindmap" });
+  await waitFor(() => expect(result.current.mindmap?.id).toBe("map-1"));
+  expect(get.mock.calls.map(([id]) => id)).toEqual(["summary-1", "map-1"]);
+  expect(api.transcript).toHaveBeenCalledOnce();
+  store.stopAll();
+});
+
 it("aborts old identity requests and hides their results immediately after an account change", async () => {
   const { store, wrapper } = setup();
   store.tasks.push(job("old", "text-old", "sum-old"));

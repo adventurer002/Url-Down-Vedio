@@ -27,16 +27,30 @@ export default function HeroBackground() {
   useEffect(() => {
     if (!enabled || failed) return;
     let active = true;
-    import("./AeroShards").then(
-      (module) => {
-        if (active) setShards(() => module.default);
-      },
-      () => {
-        if (active) setFailed(true);
-      },
-    );
+    let idle: number | undefined;
+    let timer: number | undefined;
+    const load = () => {
+      void import("./AeroShards").then(
+        (module) => {
+          if (active) setShards(() => module.default);
+        },
+        () => {
+          if (active) setFailed(true);
+        },
+      );
+    };
+    const frame = window.requestAnimationFrame(() => {
+      if (window.requestIdleCallback) {
+        idle = window.requestIdleCallback(load);
+      } else {
+        timer = window.setTimeout(load, 250);
+      }
+    });
     return () => {
       active = false;
+      window.cancelAnimationFrame(frame);
+      if (idle !== undefined) window.cancelIdleCallback(idle);
+      if (timer !== undefined) window.clearTimeout(timer);
     };
   }, [enabled, failed]);
 

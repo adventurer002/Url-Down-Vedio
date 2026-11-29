@@ -173,41 +173,23 @@ export function createWorkspace() {
         expectedHistory !== historyRevision
       )
         return;
+      const pageUploads = new Map<string, UploadRecord>();
+      for (const { upload } of page.items) {
+        if (upload)
+          pageUploads.set(upload.id, { ...upload, content_sha256: null });
+      }
+      uploads.adopt(pageUploads.values());
       const pageIds: string[] = [];
       for (const snapshot of page.items) {
-        let v = snapshot.video;
+        const v = snapshot.video;
+        const upload = snapshot.upload;
         let restored: SavedVideo | undefined;
-        if (
-          snapshot.task_type === "media_probe" ||
-          (v?.source_kind === "upload" &&
-            !state.videos.some(
-              (item) => item.contentId === v!.id && item.source?.uploadId,
-            ))
-        ) {
-          try {
-            const full = await api.task(snapshot.task_id);
-            if (
-              expectedIdentity !== identityVersion ||
-              expectedHistory !== historyRevision
-            )
-              return;
-            const uploadId =
-              full.input_payload?.upload_id || full.result_payload?.upload_id;
-            if (typeof uploadId === "string") {
-              const record = await api.upload(uploadId);
-              if (
-                expectedIdentity !== identityVersion ||
-                expectedHistory !== historyRevision
-              )
-                return;
-              uploads.adopt(record);
-              restored = state.videos.find(
-                (item) => item.source?.uploadId === record.id,
-              );
-            }
-          } catch {
-            /* Saved transcript results remain readable even if the original file cannot be restored. */
-          }
+        if (upload) {
+          restored = state.videos.find(
+            (item) =>
+              item.source?.uploadId === upload.id ||
+              (!!upload.video_id && item.contentId === upload.video_id),
+          );
         }
         if (!restored && v) {
           const found = fromHistory(v);
@@ -608,7 +590,7 @@ export function createWorkspace() {
     track(item);
     return item;
   }
-  function rememberUpload(record: UploadRecord) {
+  function rememberUpload(record: UploadRecord, save = true) {
     const next = fromUpload(record);
     const matches = state.videos.filter(
       (video) =>
@@ -641,7 +623,7 @@ export function createWorkspace() {
     ].slice(0, 30);
     for (const task of state.tasks)
       if (oldKeys.includes(task.videoKey)) task.videoKey = next.key;
-    persist();
+    if (save) persist();
     return next.key;
   }
   function rememberContent(

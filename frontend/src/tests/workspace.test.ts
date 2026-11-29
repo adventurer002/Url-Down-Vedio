@@ -270,6 +270,61 @@ function historyItem(id: string, status = "completed") {
   } as unknown as import("../types/api").TaskHistoryItem;
 }
 
+it("restores uploaded content from one history page without per-row detail requests", async () => {
+  const upload = {
+    id: "upload-1",
+    filename: "episode.mp3",
+    expected_bytes: 32,
+    size_bytes: 32,
+    status: "ready" as const,
+    video_id: "private-video",
+    task_id: "probe",
+    duration_seconds: 10,
+    media_type: "audio" as const,
+    error_code: null,
+    created_at: "2026-11-29T00:00:00Z",
+    expires_at: "2099-01-01T00:00:00Z",
+  };
+  const page = vi.spyOn(api, "history").mockResolvedValue({
+    items: [
+      { ...historyItem("summary"), upload },
+      { ...historyItem("probe"), task_type: "media_probe", upload },
+      {
+        ...historyItem("second-probe"),
+        task_type: "media_probe",
+        upload: { ...upload, id: "upload-2", video_id: "second-video" },
+      },
+    ],
+    total: 3,
+    offset: 0,
+    limit: 20,
+  });
+  const task = vi.spyOn(api, "task");
+  const requestUpload = vi.spyOn(api, "upload");
+  const write = vi.spyOn(localStorage, "setItem");
+  const store = createWorkspace();
+  store.switchUser("history-owner");
+  await store.loadHistory();
+  expect(page).toHaveBeenCalledOnce();
+  expect(task).not.toHaveBeenCalled();
+  expect(requestUpload).not.toHaveBeenCalled();
+  expect(store.uploads.entries).toHaveLength(2);
+  expect(write.mock.calls.map(([key]) => key)).toEqual([
+    "videohub.uploads.v1:history-owner",
+    "videohub.videos.v1:history-owner",
+    "videohub.tasks.v1:history-owner",
+  ]);
+  expect(store.historyTasks.map((item) => item.videoKey)).toEqual([
+    "content_private-video",
+    "content_private-video",
+    "content_second-video",
+  ]);
+  expect(store.findContent("content_private-video")?.source).toMatchObject({
+    uploadId: "upload-1",
+    mediaType: "audio",
+  });
+});
+
 it("deletes history persistently without removing or cancelling active work", async () => {
   vi.spyOn(api, "history").mockResolvedValue({
     items: [historyItem("active", "running"), historyItem("done")],

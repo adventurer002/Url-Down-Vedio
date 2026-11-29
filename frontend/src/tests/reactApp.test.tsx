@@ -508,6 +508,9 @@ it("retries a failed result request and still loads its transcript", async () =>
   // Strict Mode may cancel its first effect before or after the request starts.
   vi.mocked(api.result).mockResolvedValue(summary);
   fireEvent.click(screen.getByRole("button", { name: "重新加载结果" }));
+  expect(await screen.findByText("测试字幕内容")).toBeTruthy();
+  expect(screen.queryByText("测试视频概述")).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "AI 总结" }));
   expect(await screen.findByText("测试视频概述")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "重新加载结果" })).toBeNull();
 });
